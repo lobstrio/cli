@@ -168,3 +168,93 @@ func (app *App) linuxLanguages() string {
 	}
 	return ""
 }
+
+// --- LinkedIn's device ----------------------------------------------------------------------------------------------
+
+// LinkedIn's apps say in each call's `x-li-track` the device their page runs on: its time zone, and its screen in
+// pixels with its density (the page's screen.width × devicePixelRatio). They are read here as the page reads them on
+// the same machine: the system's time zone, and the main screen as macOS describes it. On Sasha's Mac (18/12/2026):
+// Asia/Jerusalem, +2, 2940 × 1912 at 2, the very values his Chrome sent LinkedIn. The app and its version are
+// LinkedIn's own: lobstr.io reads them on LinkedIn's page when the account connects.
+func (app *App) linkedinDevice() (string, error) {
+	if app.OS != "darwin" {
+		return "", fail("unsupported_system", "LinkedIn accounts connect from a Mac for now: lobstr reads the screen LinkedIn's page sees from macOS.",
+			"Connect it with the lobstr.io extension: https://docs.lobstr.io/accounts")
+	}
+	zone, err := app.LocalZone()
+	loc, lerr := time.LoadLocation(zone)
+	if err != nil || zone == "" || lerr != nil {
+		return "", fail("timezone_unknown", "Could not read this Mac's time zone.", "")
+	}
+	_, offset := app.Now().In(loc).Zone()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	out, err := app.Exec(ctx, "/usr/sbin/system_profiler", "SPDisplaysDataType", "-json")
+	if err != nil {
+		return "", fail("screen_unknown", "Could not read this Mac's screen.", "")
+	}
+	width, height, density, ok := mainScreen(out)
+	if !ok {
+		return "", fail("screen_unknown", "Could not read this Mac's screen.", "")
+	}
+	device := map[string]any{"osName": "web", "timezoneOffset": float64(offset) / 3600, "timezone": zone,
+		"deviceFormFactor": "DESKTOP", "displayDensity": density, "displayWidth": width, "displayHeight": height}
+	order := []string{"osName", "timezoneOffset", "timezone", "deviceFormFactor", "displayDensity", "displayWidth", "displayHeight"}
+	parts := make([]string, 0, len(order))
+	for _, k := range order {
+		value, _ := json.Marshal(device[k])
+		parts = append(parts, strconv.Quote(k)+":"+string(value))
+	}
+	return "{" + strings.Join(parts, ",") + "}", nil
+}
+
+// mainScreen reads the main screen in system_profiler's description: its pixels (2940 x 1912) and what it shows at
+// (1470 x 956): the density is the one over the other.
+func mainScreen(raw []byte) (width, height int, density float64, ok bool) {
+	var report struct {
+		Displays []struct {
+			Screens []map[string]any `json:"spdisplays_ndrvs"`
+		} `json:"SPDisplaysDataType"`
+	}
+	if json.Unmarshal(raw, &report) != nil {
+		return 0, 0, 0, false
+	}
+	var chosen map[string]any
+	for _, d := range report.Displays {
+		for _, screen := range d.Screens {
+			if chosen == nil || screen["spdisplays_main"] == "spdisplays_yes" {
+				chosen = screen
+			}
+		}
+	}
+	pair := func(key string) (int, int, bool) {
+		text, _ := chosen[key].(string)
+		var a, b int
+		if _, err := fmt.Sscanf(text, "%d x %d", &a, &b); err != nil || a <= 0 || b <= 0 {
+			return 0, 0, false
+		}
+		return a, b, true
+	}
+	if chosen == nil {
+		return 0, 0, 0, false
+	}
+	pw, ph, ok1 := pair("_spdisplays_pixels")
+	rw, _, ok2 := pair("_spdisplays_resolution")
+	if !ok1 || !ok2 {
+		return 0, 0, 0, false
+	}
+	density = float64(int(float64(pw)/float64(rw)*100+0.5)) / 100
+	return pw, ph, density, true
+}
+
+// localZone reads the system's time zone: the zone file /etc/localtime links to (macOS, Linux).
+func localZone() (string, error) {
+	target, err := os.Readlink("/etc/localtime")
+	if err != nil {
+		return "", err
+	}
+	if _, zone, found := strings.Cut(target, "zoneinfo/"); found {
+		return zone, nil
+	}
+	return "", fmt.Errorf("no zone in %s", target)
+}

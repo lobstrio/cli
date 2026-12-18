@@ -228,10 +228,6 @@ func accountsConnect(app *App, argv []string) error {
 	if args.has("country") && (len(country) != 2 || strings.Trim(country, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") != "") {
 		return usagef("--country takes two letters, as FR or US.")
 	}
-	if site.NotFromDisk != "" {
-		return fail("not_from_disk", site.Title+" accounts do not connect from here yet. "+site.NotFromDisk,
-			"Connect it with the lobstr.io extension: https://docs.lobstr.io/accounts")
-	}
 	dry := args.has("dry-run")
 	// A person at the terminal, or an agent that said so, is waited for: the site opens in Chrome for them to sign
 	// in. Anything else is told what to do, at once.
@@ -318,6 +314,13 @@ func accountsConnect(app *App, argv []string) error {
 	headers, err := app.identity(chosen.profile)
 	if err != nil {
 		return err
+	}
+	if site.Track {
+		device, err := app.linkedinDevice()
+		if err != nil {
+			return err
+		}
+		headers["x-li-track"] = device
 	}
 	if dry {
 		return app.sayDryRun(site, chosen, headers)
@@ -659,7 +662,7 @@ func (app *App) sayDryRun(site Site, s session, headers map[string]string) error
 	}
 	fmt.Fprintf(app.Out, "Would connect %s (%s) from %s, profile %s.\n", site.Title, s.target.Label, s.profile.Browser.Title, s.profile.Label())
 	fmt.Fprintf(app.Out, "  %s: %s\n", plural(float64(len(names)), "cookie"), strings.Join(names, ", "))
-	for _, name := range []string{"user-agent", "accept-language", "sec-ch-ua", "sec-ch-ua-platform", "sec-ch-ua-full-version-list", "sec-ch-ua-platform-version"} {
+	for _, name := range []string{"user-agent", "accept-language", "sec-ch-ua", "sec-ch-ua-platform", "sec-ch-ua-full-version-list", "sec-ch-ua-platform-version", "x-li-track"} {
 		if v, ok := headers[name]; ok {
 			fmt.Fprintf(app.Out, "  %s: %s\n", name, v)
 		}

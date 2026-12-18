@@ -166,8 +166,9 @@ func TestConnectDryRunAndNames(t *testing.T) {
 		t.Errorf("an app goes by its other names too: exit %d, ran %q", code, *ran)
 	}
 	// A site is not an AI app: the person means their account.
-	if code := m.run("connect", "linkedin"); code != 1 || !strings.Contains(m.err.String(), "LinkedIn accounts") {
-		t.Errorf("exit %d: %s", code, m.err)
+	m.profile("Default", "Work", testCookie{host: ".x.com", name: "auth_token", value: "a"}, testCookie{host: ".x.com", name: "ct0", value: "c"})
+	if code := m.run("connect", "x", "--dry-run"); code != 0 || !strings.Contains(m.out.String(), "Would connect X") {
+		t.Errorf("exit %d: %s %s", code, m.out, m.err)
 	}
 }
 

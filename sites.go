@@ -13,9 +13,9 @@ type Site struct {
 	Title   string
 	Aliases []string
 	Targets []Target
-	// NotFromDisk is why the session on disk is not enough, and what to do instead: LinkedIn's accounts connect
-	// with the headers of a request its own page made, which no file holds.
-	NotFromDisk string
+	// Track: its accounts connect with the device part of LinkedIn's `x-li-track` too (the time zone and screen its
+	// page reads on the machine); lobstr.io reads the app's version on LinkedIn's own page.
+	Track bool
 }
 
 // Target is one place a site's account lives. Every site has one, but Amazon: one per country store, each with
@@ -63,8 +63,6 @@ func amazonTargets() []Target {
 	return targets
 }
 
-const linkedinWhy = "LinkedIn ends a session another browser uses, so its accounts connect with the headers of a request LinkedIn's own page made, which no file on disk holds."
-
 // sites lists the sites the API v2 connects accounts to.
 func sites() []Site {
 	return []Site{
@@ -73,14 +71,14 @@ func sites() []Site {
 			Targets: []Target{{Label: "facebook.com", Hosts: []string{"www.facebook.com"}, Login: []string{"c_user", "xs"}, SignIn: "https://www.facebook.com/login/"}}},
 		{ID: "leboncoin", Title: "Leboncoin", Aliases: []string{"lbc"},
 			Targets: []Target{{Label: "leboncoin.fr", Hosts: []string{"www.leboncoin.fr", "auth.leboncoin.fr"}, Login: []string{"__Secure-Login"}, SignIn: "https://www.leboncoin.fr/"}}},
-		{ID: "linkedin", Title: "LinkedIn", NotFromDisk: linkedinWhy,
+		{ID: "linkedin", Title: "LinkedIn", Track: true,
 			Targets: []Target{{Label: "linkedin.com", Hosts: []string{"www.linkedin.com"}, Login: []string{"li_at", "JSESSIONID"}, SignIn: "https://www.linkedin.com/"}}},
 		{ID: "pinterest", Title: "Pinterest",
 			// A visitor has `_pinterest_sess` and `csrftoken` too: `_auth` says 1 for a member, 0 for a visitor
 			// (captures of 30/11 to 16/12/2026, signed in and signed out).
 			Targets: []Target{{Label: "pinterest.com", Hosts: []string{"www.pinterest.com"}, Login: []string{"_pinterest_sess", "csrftoken", "_auth"},
 				Member: map[string]string{"_auth": "1"}, SignIn: "https://www.pinterest.com/login/"}}},
-		{ID: "sales_navigator", Title: "Sales Navigator", Aliases: []string{"sales-navigator", "salesnavigator", "salesnav", "sales_nav", "sales-nav"}, NotFromDisk: linkedinWhy,
+		{ID: "sales_navigator", Title: "Sales Navigator", Aliases: []string{"sales-navigator", "salesnavigator", "salesnav", "sales_nav", "sales-nav"}, Track: true,
 			Targets: []Target{{Label: "linkedin.com/sales", Hosts: []string{"www.linkedin.com"}, Login: []string{"li_at", "JSESSIONID", "li_a"}, SignIn: "https://www.linkedin.com/sales/"}}},
 		{ID: "x", Title: "X", Aliases: []string{"twitter"},
 			Targets: []Target{{Label: "x.com", Hosts: []string{"x.com"}, Login: []string{"auth_token", "ct0"}, SignIn: "https://x.com/login"}}},

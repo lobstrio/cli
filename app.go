@@ -48,6 +48,8 @@ type App struct {
 	LookPath func(name string) (string, error)
 	// OpenURL opens a page in the person's browser.
 	OpenURL func(url string) error
+	// LocalZone gives the system's time zone, as Asia/Jerusalem.
+	LocalZone func() (string, error)
 	// OpenInChrome opens a page in one profile of the person's Chrome.
 	OpenInChrome func(b Browser, p Profile, url string) error
 	// ReadSecret reads a line the terminal does not echo.
@@ -78,6 +80,7 @@ func newApp() *App {
 	}
 	app.OpenURL = app.openURL
 	app.OpenInChrome = app.openInChrome
+	app.LocalZone = localZone
 	app.RunApp = func(ctx context.Context, name string, args ...string) ([]byte, error) {
 		cmd := exec.CommandContext(ctx, name, args...)
 		if app.ErrTTY && !app.JSON {

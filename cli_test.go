@@ -72,11 +72,14 @@ func newMachine(t *testing.T) *machine {
 				return []byte(testPassword + "\n"), nil
 			case "sw_vers":
 				return []byte("26.6.2\n"), nil
+			case "system_profiler":
+				return []byte(screens), nil
 			}
 			return nil, fmt.Errorf("no %s here", name)
 		},
-		LookPath: func(name string) (string, error) { return "", fmt.Errorf("no %s here", name) },
-		OpenURL:  func(string) error { return nil },
+		LookPath:  func(name string) (string, error) { return "", fmt.Errorf("no %s here", name) },
+		OpenURL:   func(string) error { return nil },
+		LocalZone: func() (string, error) { return "Asia/Jerusalem", nil },
 	}
 	m.answer = func(body map[string]any, n int) (int, any) {
 		return 201, map[string]any{"object": "account", "id": "acc_new", "site": body["site"], "name": "Ada", "status": "ok", "country": "FR"}
@@ -417,14 +420,57 @@ func TestConnectNeverSendsHalfASession(t *testing.T) {
 	}
 }
 
-func TestLinkedInSaysWhy(t *testing.T) {
+// screens is system_profiler's description of a MacBook Air with a second screen, the built-in one main.
+const screens = `{"SPDisplaysDataType":[{"spdisplays_ndrvs":[
+  {"_name":"DELL U2720Q","_spdisplays_pixels":"3840 x 2160","_spdisplays_resolution":"1920 x 1080 @ 60.00Hz"},
+  {"_name":"Color LCD","_spdisplays_pixels":"2940 x 1912","_spdisplays_resolution":"1470 x 956 @ 60.00Hz","spdisplays_main":"spdisplays_yes"}]}]}`
+
+func TestLinkedInGoesWithItsDevice(t *testing.T) {
 	m := newMachine(t)
-	code := m.run("accounts", "connect", "linkedin")
-	if code != 1 || !strings.Contains(m.err.String(), "extension") {
-		t.Errorf("exit %d: %s", code, m.err)
+	m.profile("Default", "Work",
+		testCookie{host: ".linkedin.com", name: "bcookie", value: "v=2"},
+		testCookie{host: ".www.linkedin.com", name: "li_at", value: "L"},
+		testCookie{host: ".www.linkedin.com", name: "JSESSIONID", value: `"ajax:1"`},
+		testCookie{host: ".www.linkedin.com", name: "li_a", value: "seat"})
+	for _, site := range []string{"linkedin", "salesnav"} {
+		m.posts = nil
+		if code := m.run("accounts", "connect", site); code != 0 {
+			t.Fatalf("%s: exit %d: %s", site, code, m.err)
+		}
+		body := m.posts[0]
+		want := `{"osName":"web","timezoneOffset":2,"timezone":"Asia/Jerusalem","deviceFormFactor":"DESKTOP","displayDensity":2,"displayWidth":2940,"displayHeight":1912}`
+		if got := body["headers"].(map[string]any)["x-li-track"]; got != want {
+			t.Errorf("%s: x-li-track\n got %v\nwant %s", site, got, want)
+		}
+		var names []string
+		for _, c := range body["cookies"].([]any) {
+			names = append(names, c.(map[string]any)["name"].(string))
+		}
+		if strings.Join(names, ",") != "bcookie,li_at,JSESSIONID,li_a" {
+			t.Errorf("%s: every cookie of www.linkedin.com, in the browser's order: %v", site, names)
+		}
 	}
-	if code := m.run("connect", "salesnav"); code != 1 || !strings.Contains(m.err.String(), "Sales Navigator") {
-		t.Errorf("exit %d: %s", code, m.err)
+	if body := m.posts[0]; body["site"] != "sales_navigator" {
+		t.Errorf("site: %v", body["site"])
+	}
+	// Not on a Mac: said, and nothing sent.
+	m.app.OS, m.posts = "linux", nil
+	if code := m.run("accounts", "connect", "linkedin"); code != 1 || !strings.Contains(m.err.String(), "from a Mac") || len(m.posts) != 0 {
+		t.Errorf("exit %d, posts %d: %s", code, len(m.posts), m.err)
+	}
+}
+
+func TestMainScreen(t *testing.T) {
+	w, h, d, ok := mainScreen([]byte(screens))
+	if !ok || w != 2940 || h != 1912 || d != 2 {
+		t.Errorf("got %d %d %v %v", w, h, d, ok)
+	}
+	one := `{"SPDisplaysDataType":[{"spdisplays_ndrvs":[{"_spdisplays_pixels":"1920 x 1080","_spdisplays_resolution":"1280 x 720 @ 60.00Hz"}]}]}`
+	if w, h, d, ok := mainScreen([]byte(one)); !ok || w != 1920 || h != 1080 || d != 1.5 {
+		t.Errorf("got %d %d %v %v", w, h, d, ok)
+	}
+	if _, _, _, ok := mainScreen([]byte(`{"SPDisplaysDataType":[]}`)); ok {
+		t.Errorf("no screen, no device")
 	}
 }
 
