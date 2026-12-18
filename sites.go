@@ -1,0 +1,150 @@
+package main
+
+import (
+	"net/url"
+	"sort"
+	"strings"
+)
+
+// Site is a site an account connects to (`site` of POST /v2/accounts), and what its session is made of in a
+// browser: the hosts whose cookies the browser sends it, and the cookies that say someone is signed in.
+type Site struct {
+	ID      string
+	Title   string
+	Aliases []string
+	Targets []Target
+	// NotFromDisk is why the session on disk is not enough, and what to do instead: LinkedIn's accounts connect
+	// with the headers of a request its own page made, which no file holds.
+	NotFromDisk string
+}
+
+// Target is one place a site's account lives. Every site has one, but Amazon: one per country store, each with
+// its own session cookies and its own account.
+type Target struct {
+	Label  string   // amazon.fr; the site's own domain for the others
+	Hosts  []string // the hosts whose cookies make the session, as the browser sends them
+	Login  []string // every one of these cookies is there when someone is signed in
+	SignIn string   // where to sign in
+}
+
+// The suffix of amazon's session cookies by store: `main` for amazon.com, `acbuk` for amazon.co.uk, `acb` and the
+// country for the others (at-acbfr).
+var amazonStores = []struct{ country, host string }{
+	{"US", "www.amazon.com"}, {"CA", "www.amazon.ca"}, {"MX", "www.amazon.com.mx"}, {"BR", "www.amazon.com.br"},
+	{"GB", "www.amazon.co.uk"}, {"IE", "www.amazon.ie"}, {"DE", "www.amazon.de"}, {"FR", "www.amazon.fr"},
+	{"IT", "www.amazon.it"}, {"ES", "www.amazon.es"}, {"NL", "www.amazon.nl"}, {"BE", "www.amazon.com.be"},
+	{"SE", "www.amazon.se"}, {"PL", "www.amazon.pl"}, {"TR", "www.amazon.com.tr"}, {"AE", "www.amazon.ae"},
+	{"SA", "www.amazon.sa"}, {"EG", "www.amazon.eg"}, {"IN", "www.amazon.in"}, {"JP", "www.amazon.co.jp"},
+	{"SG", "www.amazon.sg"}, {"AU", "www.amazon.com.au"}, {"ZA", "www.amazon.co.za"},
+}
+
+func amazonSuffix(country string) string {
+	switch country {
+	case "US":
+		return "main"
+	case "GB":
+		return "acbuk"
+	}
+	return "acb" + strings.ToLower(country)
+}
+
+func amazonTargets() []Target {
+	targets := make([]Target, 0, len(amazonStores))
+	for _, store := range amazonStores {
+		targets = append(targets, Target{
+			Label:  strings.TrimPrefix(store.host, "www."),
+			Hosts:  []string{store.host},
+			Login:  []string{"session-id", "at-" + amazonSuffix(store.country)},
+			SignIn: "https://" + store.host + "/",
+		})
+	}
+	return targets
+}
+
+const linkedinWhy = "LinkedIn ends a session another browser uses, so its accounts connect with the headers of a request LinkedIn's own page made, which no file on disk holds."
+
+// sites lists the sites the API v2 connects accounts to.
+func sites() []Site {
+	return []Site{
+		{ID: "amazon", Title: "Amazon", Targets: amazonTargets()},
+		{ID: "facebook", Title: "Facebook", Aliases: []string{"fb", "facebook_marketplace", "marketplace"},
+			Targets: []Target{{Label: "facebook.com", Hosts: []string{"www.facebook.com"}, Login: []string{"c_user", "xs"}, SignIn: "https://www.facebook.com/"}}},
+		{ID: "leboncoin", Title: "Leboncoin", Aliases: []string{"lbc"},
+			Targets: []Target{{Label: "leboncoin.fr", Hosts: []string{"www.leboncoin.fr", "auth.leboncoin.fr"}, Login: []string{"__Secure-Login"}, SignIn: "https://www.leboncoin.fr/"}}},
+		{ID: "linkedin", Title: "LinkedIn", NotFromDisk: linkedinWhy,
+			Targets: []Target{{Label: "linkedin.com", Hosts: []string{"www.linkedin.com"}, Login: []string{"li_at", "JSESSIONID"}, SignIn: "https://www.linkedin.com/"}}},
+		{ID: "pinterest", Title: "Pinterest",
+			Targets: []Target{{Label: "pinterest.com", Hosts: []string{"www.pinterest.com"}, Login: []string{"_pinterest_sess", "csrftoken"}, SignIn: "https://www.pinterest.com/"}}},
+		{ID: "sales_navigator", Title: "Sales Navigator", Aliases: []string{"sales-navigator", "salesnavigator", "salesnav", "sales_nav", "sales-nav"}, NotFromDisk: linkedinWhy,
+			Targets: []Target{{Label: "linkedin.com/sales", Hosts: []string{"www.linkedin.com"}, Login: []string{"li_at", "JSESSIONID", "li_a"}, SignIn: "https://www.linkedin.com/sales/"}}},
+		{ID: "x", Title: "X", Aliases: []string{"twitter"},
+			Targets: []Target{{Label: "x.com", Hosts: []string{"x.com"}, Login: []string{"auth_token", "ct0"}, SignIn: "https://x.com/"}}},
+	}
+}
+
+func siteNames() string {
+	names := []string{}
+	for _, s := range sites() {
+		names = append(names, s.ID)
+	}
+	sort.Strings(names)
+	return strings.Join(names, ", ")
+}
+
+// resolveSite reads what a person typed for a site: its id (amazon), another name of it (twitter), or its
+// address (amazon.fr, https://www.amazon.fr/dp/...). The second value is the one target named, when the name
+// says which (amazon.fr); empty when every target of the site is a candidate (amazon).
+func resolveSite(typed string) (Site, string, bool) {
+	name := strings.ToLower(strings.TrimSpace(typed))
+	host := name
+	if strings.Contains(name, "/") || strings.Contains(name, ".") {
+		raw := name
+		if !strings.Contains(raw, "//") {
+			raw = "https://" + raw
+		}
+		if u, err := url.Parse(raw); err == nil && u.Hostname() != "" {
+			host = u.Hostname()
+			if strings.HasSuffix(host, "linkedin.com") && strings.HasPrefix(u.Path, "/sales") {
+				name = "sales_navigator"
+			}
+		}
+	}
+	host = strings.TrimPrefix(host, "www.")
+	if host == "twitter.com" {
+		host = "x.com"
+	}
+	for _, site := range sites() {
+		if name == site.ID {
+			return site, "", true
+		}
+		for _, alias := range site.Aliases {
+			if name == alias {
+				return site, "", true
+			}
+		}
+	}
+	for _, site := range sites() {
+		for _, target := range site.Targets {
+			for _, h := range target.Hosts {
+				if host == strings.TrimPrefix(h, "www.") || host == h {
+					if len(site.Targets) > 1 {
+						return site, target.Label, true
+					}
+					return site, "", true
+				}
+			}
+		}
+	}
+	return Site{}, "", false
+}
+
+// hostKeys lists how a browser stores the cookies it sends a host: the host's own (host-only cookies), and every
+// domain it belongs to, with the leading dot Chrome writes (.www.amazon.fr, .amazon.fr).
+func hostKeys(host string) []string {
+	keys := []string{host}
+	labels := strings.Split(host, ".")
+	for i := 0; i+1 < len(labels); i++ {
+		keys = append(keys, "."+strings.Join(labels[i:], "."))
+	}
+	return keys
+}
