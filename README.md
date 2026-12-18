@@ -50,9 +50,10 @@ No extension to install, no cookie to copy, no password asked. `lobstr accounts`
 
 What happens, exactly:
 
-1. lobstr looks in Chrome's profiles for the one signed in to the site. Cookie names are readable without any key:
-   when you are not signed in, it says so and stops there. When several profiles are signed in, it asks which
-   (`--profile`).
+1. lobstr looks in Chrome's profiles for the one signed in to the site. Cookie names are readable without any key.
+   When several profiles are signed in, it asks which (`--profile`). When none is, it opens the site in your Chrome:
+   you sign in as usual, with your saved passwords, and lobstr goes on by itself once Chrome has saved the sign-in
+   (within 30 seconds). An agent asks for that wait with `--wait`.
 2. It reads that site's cookies, and only that site's, from Chrome's store, opened read-only. Their values are
    locked with a key your system keeps: on macOS the system asks for your Mac password the first time (choose
    "Always Allow" and the next times are instant).
