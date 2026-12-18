@@ -92,8 +92,16 @@ func (app *App) identity(p Profile) (map[string]string, error) {
 		"sec-ch-ua-full-version-list": brandList(version, true),
 		"sec-ch-ua-model":             `""`,
 	}
-	if languages := p.languages(); languages != "" {
+	languages := p.languages()
+	if languages == "" && app.OS == "linux" {
+		languages = app.linuxLanguages()
+	}
+	if languages != "" {
 		headers["accept-language"] = acceptLanguage(languages)
+	}
+	if app.OS == "linux" {
+		// Chrome 151 on Linux says its system's version empty (18/12/2026, a real request to a page that asked it).
+		headers["sec-ch-ua-platform-version"] = `""`
 	}
 	if app.OS == "darwin" {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -140,4 +148,23 @@ func (p Profile) languages() string {
 		return prefs.Intl.Accept
 	}
 	return prefs.Intl.Selected
+}
+
+// linuxLanguages gives the languages a Linux Chrome asks pages in when its profile sets none: its own default,
+// from the system's locale. Only the English one is known: a fresh profile of Chrome 151, in an English system,
+// sent "en-US,en;q=0.9" (18/12/2026). Another locale gives nothing rather than a guess.
+func (app *App) linuxLanguages() string {
+	locale := ""
+	for _, name := range []string{"LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"} {
+		if value := strings.TrimSpace(app.Env(name)); value != "" {
+			locale = strings.SplitN(value, ":", 2)[0]
+			break
+		}
+	}
+	locale = strings.SplitN(strings.SplitN(locale, ".", 2)[0], "@", 2)[0]
+	switch locale {
+	case "", "C", "POSIX", "en_US", "en":
+		return "en-US,en"
+	}
+	return ""
 }

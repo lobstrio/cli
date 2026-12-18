@@ -559,12 +559,27 @@ func TestLinuxStoreOpensWithChromesFixedKey(t *testing.T) {
 		!strings.Contains(headers["user-agent"].(string), "X11; Linux x86_64") {
 		t.Errorf("cookies %v, headers %v", cookies, headers)
 	}
-	if _, said := headers["sec-ch-ua-platform-version"]; said {
-		t.Errorf("no system version is said on Linux: it is not one we know how Chrome writes")
+	if headers["sec-ch-ua-platform-version"] != `""` {
+		t.Errorf("Chrome on Linux says its system's version empty: got %v", headers["sec-ch-ua-platform-version"])
 	}
 	for _, name := range m.execs {
 		if filepath.Base(name) == "security" {
 			t.Errorf("the macOS keychain was asked on Linux")
 		}
+	}
+}
+
+func TestLinuxLanguagesWhenTheProfileSetsNone(t *testing.T) {
+	m := newMachine(t)
+	m.app.OS = "linux"
+	for env, want := range map[string]string{"": "en-US,en", "C.UTF-8": "en-US,en", "en_US.UTF-8": "en-US,en", "fr_FR.UTF-8": ""} {
+		m.env["LANG"] = env
+		if got := m.app.linuxLanguages(); got != want {
+			t.Errorf("LANG=%q: got %q, want %q", env, got, want)
+		}
+	}
+	m.env["LANG"], m.env["LANGUAGE"] = "fr_FR.UTF-8", "en_US:fr"
+	if got := m.app.linuxLanguages(); got != "en-US,en" {
+		t.Errorf("LANGUAGE comes first: got %q", got)
 	}
 }
