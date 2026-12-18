@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"testing"
 )
@@ -38,6 +39,13 @@ func TestRealChromeStore(t *testing.T) {
 			}
 			versions[version]++
 			value, err := keys.open(c, j.Meta)
+			if want := os.Getenv("LOBSTR_TEST_REAL_VALUE"); want != "" && c.Name == "lobstr_probe" {
+				if value != want {
+					t.Errorf("%s: lobstr_probe opened as %d bytes, not the %d the site set", p.Dir, len(value), len(want))
+				} else {
+					t.Logf("%s: lobstr_probe opened to the very value the site set", p.Dir)
+				}
+			}
 			if err != nil {
 				t.Errorf("%s: cookie %q of %s (%s, store version %d) did not open: %v", p.Dir, c.Name, c.Host, version, j.Meta, err)
 			} else if value == "" {
@@ -53,6 +61,7 @@ func TestRealChromeStore(t *testing.T) {
 	if identity, err := app.identity(profiles[0]); err != nil {
 		t.Errorf("identity: %v", err)
 	} else {
-		t.Logf("identity: %s | %s | %s", identity["user-agent"], identity["sec-ch-ua"], identity["accept-language"])
+		raw, _ := json.Marshal(identity)
+		t.Logf("identity: %s", raw)
 	}
 }
