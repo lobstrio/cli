@@ -74,9 +74,21 @@ Pinterest, X. LinkedIn and Sales Navigator connect through the
 lobstr connect
 ```
 
-Finds the AI apps on your machine (Claude Code, Cursor, Codex, VS Code, Gemini CLI...) and adds lobstr.io's MCP
-server, `https://api.lobstr.io/v2/mcp`, to each. Each app signs you in to lobstr.io the first time a tool needs your
-account: no key to copy. `lobstr connect cursor` does one.
+```text
+✓ Claude Code  added · sign in: claude mcp login lobstr-io
+✓ Codex        already there
+✓ Cursor       added · restart Cursor, then Connect on lobstr-io in its MCP settings
+✓ VS Code      added
+```
+
+Finds the AI apps on your machine and adds lobstr.io's MCP server, `https://api.lobstr.io/v2/mcp`, to each: Claude
+Code, Codex, Cursor, VS Code, Gemini CLI, Grok, Hermes, Devin, and Claude (its connector page opens, filled in).
+Each app signs you in to lobstr.io the first time a tool needs your account: no key to copy.
+
+Each app is given the server the way its own documentation says: through its own command, or by one key set in its
+settings file, the rest left as it was (a file with comments is left alone, and you are shown what to add).
+`lobstr connect cursor` does one app; `--dry-run` says what would be run or written and changes nothing. Any other
+app: add the URL and sign in when it asks.
 
 ## For agents
 
