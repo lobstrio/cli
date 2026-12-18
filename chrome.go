@@ -341,7 +341,9 @@ func (app *App) keys(b Browser) (storeKeys, error) {
 		}
 		return storeKeys{"v10": {deriveKey(password, 1003)}}, nil
 	case "linux":
-		keys := storeKeys{"v10": {deriveKey([]byte("peanuts"), 1), deriveKey(nil, 1)}}
+		// `v10` values are under Chrome's fixed password; `v11` values under the keyring's, when there is one to
+		// ask. Chrome has written both kinds under an empty password too: it is tried last, as Chrome does.
+		keys := storeKeys{"v10": {deriveKey([]byte("peanuts"), 1), deriveKey(nil, 1)}, "v11": {deriveKey(nil, 1)}}
 		if password := app.linuxPassword(b); password != nil {
 			keys["v11"] = [][]byte{deriveKey(password, 1), deriveKey(nil, 1)}
 		}
