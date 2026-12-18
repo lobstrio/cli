@@ -524,3 +524,47 @@ func TestGroup(t *testing.T) {
 		}
 	}
 }
+
+func TestLinuxStoreOpensWithChromesFixedKey(t *testing.T) {
+	// On Linux without a keyring Chrome encrypts under a fixed password, one round; newer builds keep the store
+	// in Network/.
+	m := newMachine(t)
+	m.app.OS = "linux"
+	m.profile("Default", "Work", testCookie{host: ".x.com", name: "auth_token", value: "a"}, testCookie{host: ".x.com", name: "ct0", value: "c"})
+	root := filepath.Join(m.chrome, "Default")
+	must(t, os.MkdirAll(filepath.Join(root, "Network"), 0o700))
+	must(t, os.Rename(filepath.Join(root, "Cookies"), filepath.Join(root, "Network", "Cookies")))
+	db, err := sql.Open("sqlite", filepath.Join(root, "Network", "Cookies"))
+	must(t, err)
+	for _, name := range []string{"auth_token", "ct0"} {
+		digest := sha256.Sum256([]byte(".x.com"))
+		plain := append(digest[:], []byte("linux-"+name)...)
+		pad := aes.BlockSize - len(plain)%aes.BlockSize
+		plain = append(plain, bytes.Repeat([]byte{byte(pad)}, pad)...)
+		block, err := aes.NewCipher(deriveKey([]byte("peanuts"), 1))
+		must(t, err)
+		enc := make([]byte, len(plain))
+		cipher.NewCBCEncrypter(block, bytes.Repeat([]byte(" "), aes.BlockSize)).CryptBlocks(enc, plain)
+		_, err = db.Exec("UPDATE cookies SET encrypted_value = ? WHERE name = ?", append([]byte("v10"), enc...), name)
+		must(t, err)
+	}
+	must(t, db.Close())
+	if code := m.run("accounts", "connect", "x"); code != 0 {
+		t.Fatalf("exit %d: %s", code, m.err)
+	}
+	cookies := m.posts[0]["cookies"].([]any)
+	first := cookies[0].(map[string]any)
+	headers := m.posts[0]["headers"].(map[string]any)
+	if len(cookies) != 2 || first["value"] != "linux-auth_token" || headers["sec-ch-ua-platform"] != `"Linux"` ||
+		!strings.Contains(headers["user-agent"].(string), "X11; Linux x86_64") {
+		t.Errorf("cookies %v, headers %v", cookies, headers)
+	}
+	if _, said := headers["sec-ch-ua-platform-version"]; said {
+		t.Errorf("no system version is said on Linux: it is not one we know how Chrome writes")
+	}
+	for _, name := range m.execs {
+		if filepath.Base(name) == "security" {
+			t.Errorf("the macOS keychain was asked on Linux")
+		}
+	}
+}
