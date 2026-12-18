@@ -350,6 +350,10 @@ func (app *App) keys(b Browser) (storeKeys, error) {
 	return nil, fail("unsupported_system", "Reading a session from Chrome is there on macOS and Linux only for now.", "")
 }
 
+// keychainPrompt is how long the keychain may take to answer by itself: longer, the system's window is on screen
+// and a person is answering it.
+const keychainPrompt = 700 * time.Millisecond
+
 func (app *App) macPassword(b Browser) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
@@ -359,7 +363,7 @@ func (app *App) macPassword(b Browser) ([]byte, error) {
 	go func() {
 		select {
 		case <-done:
-		case <-time.After(700 * time.Millisecond):
+		case <-time.After(keychainPrompt):
 			app.note("%s", app.dim(`macOS asks for your Mac password: it lets lobstr read `+b.Title+`'s cookies. "Always Allow" makes the next time instant.`))
 		}
 	}()

@@ -210,7 +210,6 @@ func (s session) label(site Site) string {
 }
 
 func accountsConnect(app *App, argv []string) error {
-	started := app.Now()
 	args, err := parseArgs(argv, map[string]bool{"profile": true, "country": true, "dry-run": false})
 	if err != nil {
 		return err
@@ -247,6 +246,9 @@ func accountsConnect(app *App, argv []string) error {
 	if err != nil {
 		return err
 	}
+	// The time a connection takes is the machine's and the site's: not the person's, picking a profile above or
+	// typing their password in the system's window below.
+	started, waited := app.Now(), time.Duration(0)
 	headers, err := app.identity(chosen.profile)
 	if err != nil {
 		return err
@@ -268,9 +270,13 @@ func accountsConnect(app *App, argv []string) error {
 	readyCh := make(chan []string, 1)
 	go func() { readyCh <- app.operationsFor(api, site.ID) }()
 
+	asked := app.Now()
 	keys, err := app.keys(browser)
 	if err != nil {
 		return err
+	}
+	if took := app.Now().Sub(asked); took > keychainPrompt {
+		waited = took
 	}
 	cookies := make([]map[string]string, 0, len(chosen.jar.Cookies))
 	for _, c := range chosen.jar.Cookies {
@@ -344,7 +350,7 @@ func accountsConnect(app *App, argv []string) error {
 	if len(site.Targets) > 1 {
 		parts = append(parts, chosen.target.Label)
 	}
-	parts = append(parts, connected.ID, seconds(app.Now().Sub(started)))
+	parts = append(parts, connected.ID, seconds(app.Now().Sub(started)-waited))
 	fmt.Fprintf(app.Out, "%s %s %s: %s\n", app.ok(), site.Title, verb, strings.Join(parts, " · "))
 	if ready := <-readyCh; len(ready) > 0 {
 		more := ""

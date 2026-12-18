@@ -155,6 +155,9 @@ func (app *App) fail(err error) int {
 	if errors.Is(err, errInterrupted) {
 		return 130
 	}
+	if errors.Is(err, errQuiet) {
+		return 1
+	}
 	app.sayError("error", err.Error(), "", "", "")
 	return 1
 }

@@ -53,6 +53,7 @@ func newMachine(t *testing.T) *machine {
 	m.env["LOBSTR_API_KEY"] = "test-key"
 	m.env["LOBSTR_CHROME_DIR"] = m.chrome
 	m.env["LOBSTR_HOME"] = filepath.Join(home, ".lobstr")
+	m.env["LOBSTR_APPS_DIR"] = filepath.Join(home, "Applications")
 	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
 	m.app = &App{
 		In: strings.NewReader(""), Out: m.out, Err: m.err,

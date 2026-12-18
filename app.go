@@ -41,6 +41,9 @@ type App struct {
 
 	// Exec runs a program and returns what it wrote to stdout.
 	Exec func(ctx context.Context, name string, args ...string) ([]byte, error)
+	// RunApp runs another app's own command and returns what it said; on a terminal the command speaks to the
+	// person itself (some open a sign-in and wait for it) and nothing is returned.
+	RunApp func(ctx context.Context, name string, args ...string) ([]byte, error)
 	// LookPath says where a program is, or an error.
 	LookPath func(name string) (string, error)
 	// OpenURL opens a page in the person's browser.
@@ -72,6 +75,14 @@ func newApp() *App {
 		},
 	}
 	app.OpenURL = app.openURL
+	app.RunApp = func(ctx context.Context, name string, args ...string) ([]byte, error) {
+		cmd := exec.CommandContext(ctx, name, args...)
+		if app.ErrTTY && !app.JSON {
+			cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stderr, os.Stderr
+			return nil, cmd.Run()
+		}
+		return cmd.CombinedOutput()
+	}
 	app.Color = app.ErrTTY && os.Getenv("NO_COLOR") == "" && os.Getenv("TERM") != "dumb"
 	return app
 }
@@ -109,6 +120,9 @@ func (e *cliError) Error() string { return e.msg }
 func fail(code, msg, hint string) error { return &cliError{code, msg, hint} }
 
 var errInterrupted = errors.New("interrupted")
+
+// errQuiet ends the command with exit code 1 when what went wrong was already said.
+var errQuiet = errors.New("already said")
 
 // sayError writes one error: plain lines for a person, one JSON object with --json.
 func (app *App) sayError(code, msg, hint, docURL, requestID string) {
