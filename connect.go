@@ -9,9 +9,10 @@ you in to lobstr.io the first time a tool needs your account: no key to copy.
   lobstr connect cursor       that one
   lobstr connect --dry-run    say what would be run or written, change nothing
 
-Apps: Claude Code, Codex, Cursor, VS Code, Grok, Hermes, Devin. An app with its own command to add a server is
-asked through it; for the others one key is set in their settings file, the rest left as it was. Any other app:
-add the URL above and sign in when it asks.
+Apps: Claude Code, Codex, Cursor, VS Code, Gemini CLI, Grok, Hermes, Devin, Claude. Each is given the server
+the way its own documentation says: through its command, or by one key set in its settings file, the rest left as
+it was (a file with comments is left alone). Claude keeps a server on your account: its page opens, filled in.
+Any other app: add the URL above and sign in when it asks.
 
 To connect an account of a site (Amazon, X...), it is: lobstr accounts connect <site>.
 `
