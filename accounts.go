@@ -358,25 +358,30 @@ func accountsConnect(app *App, argv []string) error {
 		app.printJSON(raw)
 		return nil
 	}
+	// One fact a line, the labels in a column: what was connected, and how to name it in a call.
 	verb := "connected"
 	if code == 200 {
 		verb = "connected again"
 	}
-	parts := []string{}
-	if name := firstOf(connected.Name, connected.Email); name != "" {
-		parts = append(parts, name)
+	fmt.Fprintf(app.Out, "%s %s %s in %s\n\n", app.ok(), site.Title, verb, seconds(app.Now().Sub(started)))
+	name := firstOf(connected.Name, connected.Email)
+	rows := [][2]string{}
+	if name != "" {
+		rows = append(rows, [2]string{"Account", name})
 	}
-	if len(site.Targets) > 1 {
-		parts = append(parts, chosen.target.Label)
+	if len(site.Targets) > 1 && !strings.Contains(name, chosen.target.Label) {
+		rows = append(rows, [2]string{"Store", chosen.target.Label})
 	}
-	parts = append(parts, connected.ID, seconds(app.Now().Sub(started)))
-	fmt.Fprintf(app.Out, "%s %s %s: %s\n", app.ok(), site.Title, verb, strings.Join(parts, " · "))
+	rows = append(rows, [2]string{"ID", connected.ID})
+	for _, row := range rows {
+		fmt.Fprintf(app.Out, "  %s%s%s\n", app.dim(row[0]), strings.Repeat(" ", 10-len(row[0])), row[1])
+	}
 	if ready := <-readyCh; len(ready) > 0 {
 		more := ""
 		if len(ready) > 4 {
 			more, ready = fmt.Sprintf(" and %d more (lobstr find %s)", len(ready)-4, site.ID), ready[:4]
 		}
-		app.note("%s", app.dim("Runs on it: "+strings.Join(ready, ", ")+more))
+		app.note("\n  %s", app.dim("Runs on it: "+strings.Join(ready, ", ")+more))
 	}
 	return nil
 }

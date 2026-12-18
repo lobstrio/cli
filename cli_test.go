@@ -299,8 +299,8 @@ func TestConnectForAPersonSaysOneLine(t *testing.T) {
 	if code := m.run("accounts", "connect", "amazon.fr"); code != 0 {
 		t.Fatalf("exit %d: %s", code, m.err)
 	}
-	if got := m.out.String(); !strings.HasPrefix(got, "✓ Amazon connected: Ada · amazon.fr · acc_new · ") {
-		t.Errorf("stdout: %q", got)
+	if got, want := m.out.String(), "✓ Amazon connected in 0.0 s\n\n  Account   Ada\n  Store     amazon.fr\n  ID        acc_new\n"; got != want {
+		t.Errorf("stdout:\n got %q\nwant %q", got, want)
 	}
 	if !strings.Contains(m.err.String(), "Runs on it: amazon/reviews/list") {
 		t.Errorf("stderr: %q", m.err)

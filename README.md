@@ -42,7 +42,12 @@ lobstr accounts connect amazon
 ```
 
 ```text
-✓ Amazon connected: Ada · amazon.com · acc_7hq2kd5w3b6x4n2m · 1.4 s
+✓ Amazon connected in 1.4 s
+
+  Account   Ada (amazon.com, A2C4E6G8I0K2M4)
+  ID        acc_7hq2kd5w3b6x4n2m
+
+  Runs on it: amazon/reviews/list
 ```
 
 No extension to install, no cookie to copy, no password asked. `lobstr accounts` lists your connected accounts,
