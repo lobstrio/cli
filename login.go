@@ -20,7 +20,7 @@ import (
 const helpLogin = `lobstr login [email] [--key] [--no-browser]
 
 Sign in. lobstr shows a 6-digit code and opens app.lobstr.io: sign in there (or sign up, free: 100 credits a
-month, no card), type the code, and this terminal is connected. The key is kept in ~/.lobstr/credentials.json,
+month, no card), type the code, and this terminal is connected. The key is kept in $HOME/.lobstr/credentials.json,
 readable by you only.
 
   lobstr login                     asks for your email

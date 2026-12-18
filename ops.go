@@ -361,7 +361,7 @@ func cmdFind(app *App, argv []string) error {
 		rows = append(rows, []string{m.ID, price, title})
 	}
 	app.table([]string{"OPERATION", "A CALL", ""}, rows)
-	app.note("%s", app.dim(fmt.Sprintf("%s. Its options: lobstr get %s", plural(float64(len(matches)), "operation"), matches[0].ID)))
+	app.note("%s", app.dim(fmt.Sprintf("%s. What one takes and gives: lobstr get %s", plural(float64(len(matches)), "operation"), matches[0].ID)))
 	return nil
 }
 

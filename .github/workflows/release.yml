@@ -1,0 +1,26 @@
+name: release
+
+# A tag vX.Y.Z on main builds every platform and publishes the release the install line downloads from.
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Test
+        run: go test ./...
+      - name: Build every platform
+        run: sh scripts/build.sh "${GITHUB_REF_NAME#v}"
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/lobstr-* dist/SHA256SUMS install.sh --title "$GITHUB_REF_NAME" --generate-notes

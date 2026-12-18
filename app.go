@@ -291,11 +291,32 @@ func didYouMean(name string, spec map[string]bool) string {
 	}
 	sort.Strings(names)
 	for _, n := range names {
-		if strings.HasPrefix(n, name) || strings.HasPrefix(name, n) {
+		if strings.HasPrefix(n, name) || strings.HasPrefix(name, n) || distance(n, name) <= 2 {
 			return " Did you mean --" + n + "?"
 		}
 	}
 	return ""
+}
+
+// distance counts the letters to add, drop or change to turn one word into the other.
+func distance(a, b string) int {
+	prev := make([]int, len(b)+1)
+	for j := range prev {
+		prev[j] = j
+	}
+	for i := 1; i <= len(a); i++ {
+		cur := make([]int, len(b)+1)
+		cur[0] = i
+		for j := 1; j <= len(b); j++ {
+			cost := 1
+			if a[i-1] == b[j-1] {
+				cost = 0
+			}
+			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+cost)
+		}
+		prev = cur
+	}
+	return prev[len(b)]
 }
 
 func positiveInt(flag, value string) (int, error) {
@@ -353,7 +374,7 @@ func seconds(d time.Duration) string {
 	return fmt.Sprintf("%.0f s", d.Seconds())
 }
 
-// lobstrDir is where the command keeps its own files: ~/.lobstr, or $LOBSTR_HOME.
+// lobstrDir is where the command keeps its own files: $HOME/.lobstr, or $LOBSTR_HOME.
 func (app *App) lobstrDir() string {
 	if dir := app.Env("LOBSTR_HOME"); dir != "" {
 		return dir

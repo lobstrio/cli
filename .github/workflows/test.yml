@@ -1,0 +1,40 @@
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Format
+        run: test -z "$(gofmt -l .)"
+      - name: Vet
+        run: go vet ./...
+      - name: Test
+        run: go test ./...
+      - name: Build every platform
+        run: sh scripts/build.sh 0.0.0-ci
+      # The install line, end to end, against the binaries just built: download, checksum, first run.
+      - name: Install from a local server
+        run: |
+          mkdir -p www/latest/download
+          cp dist/lobstr-* dist/SHA256SUMS www/latest/download/
+          (cd www && python3 -m http.server 8731 >/dev/null 2>&1 &)
+          sleep 1
+          LOBSTR_INSTALL_BASE=http://127.0.0.1:8731 LOBSTR_INSTALL_DIR="$PWD/bin" LOBSTR_NO_PATH=1 sh install.sh
+          test "$(./bin/lobstr --version)" = "0.0.0-ci"
+          ./bin/lobstr find google maps --json | head -c 300
