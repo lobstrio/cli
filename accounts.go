@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-const helpAccounts = `lobstr accounts connect <site> [--profile <name>] [--country CC] [--dry-run]
+const helpAccounts = `lobstr accounts connect <site> [--profile <name>] [--country CC] [--wait] [--dry-run]
 lobstr accounts [--site <site>]
 lobstr accounts rm <id>
 
@@ -28,7 +28,10 @@ is kept only once it accepted it. Nothing is printed nor written to disk.
 
   --profile <name>   the Chrome profile to read, when several are signed in (its name, or "Profile 4")
   --country CC       the country you use the account from (FR, US); the one you connect from when left out
+  --wait             not signed in: open the site in Chrome and wait for the sign-in, even without a terminal
   --dry-run          say what would be sent (names only), read no value, send nothing
+
+Not signed in to the site? lobstr opens it in your Chrome, you sign in as usual, and the session goes on its own.
 
 Sites: %s.
 On macOS the first connection asks for your Mac password (Chrome's cookies are locked with a key in your
@@ -210,7 +213,7 @@ func (s session) label(site Site) string {
 }
 
 func accountsConnect(app *App, argv []string) error {
-	args, err := parseArgs(argv, map[string]bool{"profile": true, "country": true, "dry-run": false})
+	args, err := parseArgs(argv, map[string]bool{"profile": true, "country": true, "dry-run": false, "wait": false})
 	if err != nil {
 		return err
 	}
@@ -230,6 +233,9 @@ func accountsConnect(app *App, argv []string) error {
 			"Connect it with the lobstr.io extension: https://docs.lobstr.io/accounts")
 	}
 	dry := args.has("dry-run")
+	// A person at the terminal, or an agent that said so, is waited for: the site opens in Chrome for them to sign
+	// in. Anything else is told what to do, at once.
+	waits := !dry && (args.has("wait") || app.attended())
 	api := app.api()
 	if !dry && api.key == "" {
 		return &APIError{Status: 401, Code: "missing_api_key"}
@@ -238,23 +244,9 @@ func accountsConnect(app *App, argv []string) error {
 	if err != nil {
 		return err
 	}
-	found, err := app.findSessions(browser, site, only, args.flags["profile"])
+	look, err := app.lookFor(browser, site, only, args.flags["profile"])
 	if err != nil {
 		return err
-	}
-	chosen, err := app.choose(site, found)
-	if err != nil {
-		return err
-	}
-	// The time a connection takes is the machine's and the site's: not the person's, picking a profile above or
-	// typing their password in the system's window below.
-	started, waited := app.Now(), time.Duration(0)
-	headers, err := app.identity(chosen.profile)
-	if err != nil {
-		return err
-	}
-	if dry {
-		return app.sayDryRun(site, chosen, headers)
 	}
 
 	// What the API already knows, asked while the keychain answers: it also opens the connection the POST reuses.
@@ -263,70 +255,97 @@ func accountsConnect(app *App, argv []string) error {
 		err      error
 	}
 	heldCh := make(chan heldAnswer, 1)
-	go func() {
-		accounts, _, err := api.accounts(site.ID)
-		heldCh <- heldAnswer{accounts, err}
-	}()
 	readyCh := make(chan []string, 1)
-	go func() { readyCh <- app.operationsFor(api, site.ID) }()
+	if !dry {
+		go func() {
+			accounts, _, err := api.accounts(site.ID)
+			heldCh <- heldAnswer{accounts, err}
+		}()
+		go func() { readyCh <- app.operationsFor(api, site.ID) }()
+	}
 
-	asked := app.Now()
-	keys, err := app.keys(browser)
+	// Who is signed in, by the names of the cookies first: they need no key. Where a site gives its login cookies to
+	// visitors too (Pinterest's `_auth` is 0 for a visitor, 1 for a member), the values say it: the key is asked for
+	// then, and otherwise only once a session is chosen. A dry run reads names only.
+	var keys storeKeys
+	unlock := func() error {
+		if keys == nil {
+			k, err := app.keys(browser)
+			if err != nil {
+				return err
+			}
+			keys = k
+		}
+		return nil
+	}
+	found, err := app.sessionsIn(look, nil)
 	if err != nil {
 		return err
 	}
-	if took := app.Now().Sub(asked); took > keychainPrompt {
-		waited = took
+	if len(found) > 0 && !dry && site.byValue() {
+		if err := unlock(); err != nil {
+			return err
+		}
+		if found, err = app.sessionsIn(look, keys); err != nil {
+			return err
+		}
 	}
-	cookies := make([]map[string]string, 0, len(chosen.jar.Cookies))
-	for _, c := range chosen.jar.Cookies {
-		value, err := keys.open(c, chosen.jar.Meta)
+	if len(found) == 0 {
+		target, err := look.toOpen(site)
 		if err != nil {
-			hint := "Quit and reopen " + browser.Title + ", then run this again."
-			if !errors.Is(err, errWrongKey) {
-				hint = "Connect the account with the lobstr.io extension or the API: https://docs.lobstr.io/accounts"
-			}
-			return fail("cookies_unreadable", fmt.Sprintf("%s's cookies could not be read: %v.", browser.Title, err), hint)
+			return err
 		}
-		if value != "" {
-			cookies = append(cookies, map[string]string{"name": c.Name, "value": value, "domain": c.Host})
+		profile := look.profiles[0]
+		if dry {
+			return app.sayDryRunSignIn(site, target, profile)
 		}
+		if !waits {
+			return notSignedIn(browser, site, look, target)
+		}
+		if err := unlock(); err != nil {
+			return err
+		}
+		s, err := app.waitForSignIn(browser, profile, site, target, keys, nil)
+		if err != nil {
+			return err
+		}
+		found = []session{s}
 	}
-	body := map[string]any{"site": site.ID, "cookies": cookies, "headers": headers}
-	if country != "" {
-		body["country"] = country
+	chosen, err := app.choose(site, found)
+	if err != nil {
+		return err
+	}
+	headers, err := app.identity(chosen.profile)
+	if err != nil {
+		return err
+	}
+	if dry {
+		return app.sayDryRun(site, chosen, headers)
+	}
+	if err := unlock(); err != nil {
+		return err
 	}
 	held := <-heldCh
 	if held.err != nil {
 		return held.err
 	}
 	again := app.sameAccount(site, chosen, held.accounts)
-	if again != "" {
-		body["account"] = again
-	}
 
-	status := ""
-	if app.ErrTTY && !app.JSON {
-		status = app.dim("Checking with " + site.Title + "…")
-		fmt.Fprint(app.Err, status)
-	}
-	clear := func() {
-		if status != "" {
-			fmt.Fprint(app.Err, "\r\x1b[K")
-			status = ""
-		}
-	}
-	send := func() ([]byte, int, error) {
-		return api.do(call{method: "POST", path: "/v2/accounts", body: body, auth: true, timeout: 150 * time.Second})
-	}
-	raw, code, err := send()
+	// The time a connection takes is the machine's and the site's: from here, once a session is there.
+	started := app.Now()
+	raw, code, err := app.connectSession(api, site, chosen, keys, headers, country, again)
 	var refused *APIError
-	if errors.As(err, &refused) && refused.Code == "invalid_account" && again != "" {
-		// The account named is another login's: these cookies connect as their own.
-		delete(body, "account")
-		raw, code, err = send()
+	if errors.As(err, &refused) && refused.Code == "invalid_cookies" && waits {
+		// The site says no one is signed in with these cookies (signed out on another device, or expired): the person
+		// signs in again in the window that opens, and the new session goes.
+		app.note("%s", site.Title+" says this session is signed out.")
+		s, werr := app.waitForSignIn(browser, chosen.profile, site, chosen.target, keys, chosen.jar)
+		if werr != nil {
+			return werr
+		}
+		chosen, started = s, app.Now()
+		raw, code, err = app.connectSession(api, site, chosen, keys, headers, country, again)
 	}
-	clear()
 	if err != nil {
 		return connectHint(err, site, chosen)
 	}
@@ -350,7 +369,7 @@ func accountsConnect(app *App, argv []string) error {
 	if len(site.Targets) > 1 {
 		parts = append(parts, chosen.target.Label)
 	}
-	parts = append(parts, connected.ID, seconds(app.Now().Sub(started)-waited))
+	parts = append(parts, connected.ID, seconds(app.Now().Sub(started)))
 	fmt.Fprintf(app.Out, "%s %s %s: %s\n", app.ok(), site.Title, verb, strings.Join(parts, " · "))
 	if ready := <-readyCh; len(ready) > 0 {
 		more := ""
@@ -360,6 +379,52 @@ func accountsConnect(app *App, argv []string) error {
 		app.note("%s", app.dim("Runs on it: "+strings.Join(ready, ", ")+more))
 	}
 	return nil
+}
+
+// connectSession sends one session to POST /v2/accounts: its cookies opened, the browser's identity, and the
+// account it was connected as when that is known (asked again as its own when the site says it is another login).
+func (app *App) connectSession(api *API, site Site, s session, keys storeKeys, headers map[string]string, country, again string) ([]byte, int, error) {
+	cookies := make([]map[string]string, 0, len(s.jar.Cookies))
+	for _, c := range s.jar.Cookies {
+		value, err := keys.open(c, s.jar.Meta)
+		if err != nil {
+			hint := "Quit and reopen " + s.profile.Browser.Title + ", then run this again."
+			if !errors.Is(err, errWrongKey) {
+				hint = "Connect the account with the lobstr.io extension or the API: https://docs.lobstr.io/accounts"
+			}
+			return nil, 0, fail("cookies_unreadable", fmt.Sprintf("%s's cookies could not be read: %v.", s.profile.Browser.Title, err), hint)
+		}
+		if value != "" {
+			cookies = append(cookies, map[string]string{"name": c.Name, "value": value, "domain": c.Host})
+		}
+	}
+	body := map[string]any{"site": site.ID, "cookies": cookies, "headers": headers}
+	if country != "" {
+		body["country"] = country
+	}
+	if again != "" {
+		body["account"] = again
+	}
+	status := ""
+	if app.ErrTTY && !app.JSON {
+		status = app.dim("Checking with " + site.Title + "…")
+		fmt.Fprint(app.Err, status)
+	}
+	defer func() {
+		if status != "" {
+			fmt.Fprint(app.Err, "\r\x1b[K")
+		}
+	}()
+	send := func() ([]byte, int, error) {
+		return api.do(call{method: "POST", path: "/v2/accounts", body: body, auth: true, timeout: 150 * time.Second})
+	}
+	raw, code, err := send()
+	var refused *APIError
+	if errors.As(err, &refused) && refused.Code == "invalid_account" && again != "" {
+		delete(body, "account") // the account named is another login's: these cookies connect as their own
+		raw, code, err = send()
+	}
+	return raw, code, err
 }
 
 func firstOf(values ...string) string {
@@ -386,12 +451,19 @@ func connectHint(err error, site Site, s session) error {
 	return err
 }
 
-// findSessions looks, in every profile (or the one named), for the site's sessions: where each login cookie is
-// there and not expired. Names only: nothing is decrypted.
-func (app *App) findSessions(b Browser, site Site, only, profileName string) ([]session, error) {
+// look is where a site's sessions are looked for: the profiles (the one named, or every one, the one used last
+// first) and the site's targets (the one named, or every one).
+type look struct {
+	browser  Browser
+	profiles []Profile
+	targets  []Target
+	named    bool // a profile was named
+}
+
+func (app *App) lookFor(b Browser, site Site, only, profileName string) (look, error) {
 	profiles := b.profiles()
 	if len(profiles) == 0 {
-		return nil, fail("browser_not_found", b.Title+" has no profile with cookies on this machine.", "Sign in to the site in "+b.Title+", then run this again.")
+		return look{}, fail("browser_not_found", b.Title+" has no profile with cookies on this machine.", "Open "+b.Title+" once, then run this again.")
 	}
 	if profileName != "" {
 		matched := matchProfiles(profiles, profileName)
@@ -400,47 +472,106 @@ func (app *App) findSessions(b Browser, site Site, only, profileName string) ([]
 			for _, p := range profiles {
 				names = append(names, strconv.Quote(p.Label()))
 			}
-			return nil, usagef("No %s profile named %q. Profiles: %s.", b.Title, profileName, strings.Join(names, ", "))
+			return look{}, usagef("No %s profile named %q. Profiles: %s.", b.Title, profileName, strings.Join(names, ", "))
 		}
 		profiles = matched
 	}
 	var targets []Target
-	var hosts []string
 	for _, t := range site.Targets {
 		if only == "" || t.Label == only {
 			targets = append(targets, t)
-			hosts = append(hosts, t.Hosts...)
 		}
+	}
+	return look{browser: b, profiles: profiles, targets: targets, named: profileName != ""}, nil
+}
+
+// sessionsIn finds where someone is signed in: each login cookie there and unexpired, and, with the key, the values
+// that say a member and not a visitor. Without a key (a dry run), names only.
+func (app *App) sessionsIn(l look, keys storeKeys) ([]session, error) {
+	var hosts []string
+	for _, t := range l.targets {
+		hosts = append(hosts, t.Hosts...)
 	}
 	var out []session
 	var unreadable error
-	for _, p := range profiles {
+	read := 0
+	for _, p := range l.profiles {
 		all, err := readJar(p.cookiesPath(), hosts, app.Now())
 		if err != nil {
 			unreadable = err
 			continue
 		}
-		for _, t := range targets {
-			if own := all.forHosts(t.Hosts); own.has(t.Login) {
+		read++
+		for _, t := range l.targets {
+			if own := all.forHosts(t.Hosts); signedIn(own, t, keys) {
 				out = append(out, session{profile: p, target: t, jar: own})
 			}
 		}
 	}
-	if len(out) > 0 {
-		return out, nil
+	if read == 0 && unreadable != nil {
+		return nil, fail("cookies_unreadable", fmt.Sprintf("%s's cookies could not be read: %v.", l.browser.Title, unreadable), "")
 	}
-	if unreadable != nil {
-		return nil, fail("cookies_unreadable", fmt.Sprintf("%s's cookies could not be read: %v.", b.Title, unreadable), "")
+	return out, nil
+}
+
+// signedIn says whether a jar holds a member's session: every login cookie, and the values a member has.
+func signedIn(j *jar, t Target, keys storeKeys) bool {
+	if !j.has(t.Login) {
+		return false
 	}
-	where, place := b.Title, targets[0].SignIn
-	if profileName != "" {
-		where += ", profile " + profiles[0].Label()
+	if keys == nil {
+		return true
 	}
-	if len(targets) > 1 {
-		place = site.Title + " (" + targets[0].Label + ", or your country's)"
+	for name, want := range t.Member {
+		ok := false
+		for _, c := range j.Cookies {
+			if c.Name == name {
+				if value, err := keys.open(c, j.Meta); err == nil && value == want {
+					ok = true
+				}
+				break
+			}
+		}
+		if !ok {
+			return false
+		}
 	}
-	return nil, fail("not_signed_in", "No "+site.Title+" session in "+where+".",
-		"Sign in to "+place+" in "+b.Title+", then run this again. "+b.Title+" writes a new session to disk within half a minute.")
+	return true
+}
+
+// toOpen is the place to sign in when no one is: the site's, or for a site of several places (Amazon's stores)
+// the one named.
+func (l look) toOpen(site Site) (Target, error) {
+	if len(l.targets) == 1 {
+		return l.targets[0], nil
+	}
+	return Target{}, usagef("No %s store is signed in in %s. Which one? As: lobstr accounts connect %s (or amazon.co.uk, amazon.de...).",
+		site.Title, l.browser.Title, l.targets[0].Label)
+}
+
+func notSignedIn(b Browser, site Site, l look, t Target) error {
+	where := b.Title
+	if l.named {
+		where += ", profile " + l.profiles[0].Label()
+	}
+	return fail("not_signed_in", "No "+site.Title+" session in "+where+".",
+		"Run it in a terminal and lobstr opens "+site.Title+" in "+b.Title+" for you to sign in (an agent: add --wait). Or sign in at "+t.SignIn+" first.")
+}
+
+// sameLogin says whether two jars hold the very same login: their login cookies as stored, unchanged.
+func sameLogin(a, b *jar, t Target) bool {
+	stored := func(j *jar) string {
+		var parts []string
+		for _, name := range t.Login {
+			for _, c := range j.Cookies {
+				if c.Name == name {
+					parts = append(parts, name+"="+string(c.Enc)+c.Plain)
+				}
+			}
+		}
+		return strings.Join(parts, "\x00")
+	}
+	return stored(a) == stored(b)
 }
 
 // forHosts keeps the cookies the browser sends these hosts, in the jar's order.
@@ -517,7 +648,7 @@ func (app *App) sayDryRun(site Site, s session, headers map[string]string) error
 		names = append(names, c.Name)
 	}
 	if !app.human() {
-		app.printValue(map[string]any{"dry_run": true, "site": site.ID, "target": s.target.Label, "browser": s.profile.Browser.ID,
+		app.printValue(map[string]any{"dry_run": true, "site": site.ID, "target": s.target.Label, "values_checked": false, "browser": s.profile.Browser.ID,
 			"profile": s.profile.Dir, "profile_name": s.profile.Name, "cookies": names, "headers": headers})
 		return nil
 	}
@@ -527,6 +658,9 @@ func (app *App) sayDryRun(site Site, s session, headers map[string]string) error
 		if v, ok := headers[name]; ok {
 			fmt.Fprintf(app.Out, "  %s: %s\n", name, v)
 		}
+	}
+	if site.byValue() {
+		fmt.Fprintln(app.Out, app.dim("Whether these are a member's or a visitor's cookies is in their values: a dry run does not read them."))
 	}
 	fmt.Fprintln(app.Out, app.dim("Nothing was read from the keychain, nothing was sent."))
 	return nil

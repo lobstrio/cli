@@ -21,10 +21,12 @@ type Site struct {
 // Target is one place a site's account lives. Every site has one, but Amazon: one per country store, each with
 // its own session cookies and its own account.
 type Target struct {
-	Label  string   // amazon.fr; the site's own domain for the others
-	Hosts  []string // the hosts whose cookies make the session, as the browser sends them
-	Login  []string // every one of these cookies is there when someone is signed in
-	SignIn string   // where to sign in
+	Label string   // amazon.fr; the site's own domain for the others
+	Hosts []string // the hosts whose cookies make the session, as the browser sends them
+	Login []string // every one of these cookies is there when someone is signed in
+	// Member is, for a site that gives its login cookies to visitors too, the value a cookie has for a member only.
+	Member map[string]string
+	SignIn string // where to sign in
 }
 
 // The suffix of amazon's session cookies by store: `main` for amazon.com, `acbuk` for amazon.co.uk, `acb` and the
@@ -68,17 +70,20 @@ func sites() []Site {
 	return []Site{
 		{ID: "amazon", Title: "Amazon", Targets: amazonTargets()},
 		{ID: "facebook", Title: "Facebook", Aliases: []string{"fb", "facebook_marketplace", "marketplace"},
-			Targets: []Target{{Label: "facebook.com", Hosts: []string{"www.facebook.com"}, Login: []string{"c_user", "xs"}, SignIn: "https://www.facebook.com/"}}},
+			Targets: []Target{{Label: "facebook.com", Hosts: []string{"www.facebook.com"}, Login: []string{"c_user", "xs"}, SignIn: "https://www.facebook.com/login/"}}},
 		{ID: "leboncoin", Title: "Leboncoin", Aliases: []string{"lbc"},
 			Targets: []Target{{Label: "leboncoin.fr", Hosts: []string{"www.leboncoin.fr", "auth.leboncoin.fr"}, Login: []string{"__Secure-Login"}, SignIn: "https://www.leboncoin.fr/"}}},
 		{ID: "linkedin", Title: "LinkedIn", NotFromDisk: linkedinWhy,
 			Targets: []Target{{Label: "linkedin.com", Hosts: []string{"www.linkedin.com"}, Login: []string{"li_at", "JSESSIONID"}, SignIn: "https://www.linkedin.com/"}}},
 		{ID: "pinterest", Title: "Pinterest",
-			Targets: []Target{{Label: "pinterest.com", Hosts: []string{"www.pinterest.com"}, Login: []string{"_pinterest_sess", "csrftoken"}, SignIn: "https://www.pinterest.com/"}}},
+			// A visitor has `_pinterest_sess` and `csrftoken` too: `_auth` says 1 for a member, 0 for a visitor
+			// (captures of 30/11 to 16/12/2026, signed in and signed out).
+			Targets: []Target{{Label: "pinterest.com", Hosts: []string{"www.pinterest.com"}, Login: []string{"_pinterest_sess", "csrftoken", "_auth"},
+				Member: map[string]string{"_auth": "1"}, SignIn: "https://www.pinterest.com/login/"}}},
 		{ID: "sales_navigator", Title: "Sales Navigator", Aliases: []string{"sales-navigator", "salesnavigator", "salesnav", "sales_nav", "sales-nav"}, NotFromDisk: linkedinWhy,
 			Targets: []Target{{Label: "linkedin.com/sales", Hosts: []string{"www.linkedin.com"}, Login: []string{"li_at", "JSESSIONID", "li_a"}, SignIn: "https://www.linkedin.com/sales/"}}},
 		{ID: "x", Title: "X", Aliases: []string{"twitter"},
-			Targets: []Target{{Label: "x.com", Hosts: []string{"x.com"}, Login: []string{"auth_token", "ct0"}, SignIn: "https://x.com/"}}},
+			Targets: []Target{{Label: "x.com", Hosts: []string{"x.com"}, Login: []string{"auth_token", "ct0"}, SignIn: "https://x.com/login"}}},
 	}
 }
 
@@ -147,4 +152,14 @@ func hostKeys(host string) []string {
 		keys = append(keys, "."+strings.Join(labels[i:], "."))
 	}
 	return keys
+}
+
+// byValue says whether some of the site's sign-ins are told by a cookie's value, not its name alone.
+func (s Site) byValue() bool {
+	for _, t := range s.Targets {
+		if len(t.Member) > 0 {
+			return true
+		}
+	}
+	return false
 }

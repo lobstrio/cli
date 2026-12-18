@@ -48,6 +48,8 @@ type App struct {
 	LookPath func(name string) (string, error)
 	// OpenURL opens a page in the person's browser.
 	OpenURL func(url string) error
+	// OpenInChrome opens a page in one profile of the person's Chrome.
+	OpenInChrome func(b Browser, p Profile, url string) error
 	// ReadSecret reads a line the terminal does not echo.
 	ReadSecret func() (string, error)
 }
@@ -75,6 +77,7 @@ func newApp() *App {
 		},
 	}
 	app.OpenURL = app.openURL
+	app.OpenInChrome = app.openInChrome
 	app.RunApp = func(ctx context.Context, name string, args ...string) ([]byte, error) {
 		cmd := exec.CommandContext(ctx, name, args...)
 		if app.ErrTTY && !app.JSON {
