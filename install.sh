@@ -111,16 +111,55 @@ if [ -z "${LOBSTR_NO_PATH:-}" ]; then
   esac
 fi
 
+# This very terminal: `lobstr` answers here at once, without a new shell, through a link in a folder already on the
+# PATH (Grok's installer does the same). The lobstr that answers today, if it is lobstr.io's own (the former Python
+# CLI, the SDK's command, or a link an earlier install made), becomes the link. Someone else's lobstr stays as it is.
+is_ours() { # <path>
+  if [ -L "$1" ]; then
+    case "$(readlink "$1")" in */.lobstr/bin/lobstr) return 0 ;; esac
+  fi
+  [ -f "$1" ] && head -c 4096 "$1" 2>/dev/null | grep -qE 'lobstr_cli|lobstrio'
+}
+ready="" replaced=""
+if [ -z "${LOBSTR_NO_PATH:-}" ]; then
+  answers="$(command -v lobstr 2>/dev/null || true)"
+  case "$answers" in
+    /*)
+      if [ "$answers" = "$BIN_DIR/lobstr" ]; then
+        ready="$answers"
+      elif is_ours "$answers" && [ -w "$(dirname "$answers")" ]; then
+        [ -L "$answers" ] || replaced="$answers"
+        ln -sf "$BIN_DIR/lobstr" "$answers" && ready="$answers"
+      fi
+      ;;
+    *)
+      for dir in "$HOME/.local/bin" "/usr/local/bin" "/opt/homebrew/bin"; do
+        case ":$PATH:" in *":$dir:"*) ;; *) continue ;; esac
+        if [ -d "$dir" ] && [ -w "$dir" ] && { [ ! -e "$dir/lobstr" ] || is_ours "$dir/lobstr"; }; then
+          ln -sf "$BIN_DIR/lobstr" "$dir/lobstr" && ready="$dir/lobstr"
+          break
+        fi
+      done
+      ;;
+  esac
+fi
+
 say "lobstr $installed is installed: $BIN_DIR/lobstr"
-other="$(command -v lobstr 2>/dev/null || true)"
-if [ -n "$other" ] && [ "$other" != "$BIN_DIR/lobstr" ]; then
-  say "Note: another lobstr is on your PATH ($other). The new one comes first in a new terminal."
+if [ -n "$replaced" ]; then
+  say "lobstr.io's former lobstr at $replaced now runs this one."
 fi
 say ""
-if [ -n "$added" ]; then
-  say "Open a new terminal (or run: export PATH=\"$BIN_DIR:\$PATH\"), then:"
-else
+if [ -n "$ready" ] || [ -z "$added" ]; then
   say "Next:"
+else
+  other="$(command -v lobstr 2>/dev/null || true)"
+  if [ -n "$other" ]; then
+    say "In this terminal, lobstr is still $other (not lobstr.io's). Open a new terminal, or run:"
+  else
+    say "Open a new terminal, or run:"
+  fi
+  say "  export PATH=\"$BIN_DIR:\$PATH\""
+  say "then:"
 fi
 say "  lobstr login                          sign in, no key to copy"
 say "  lobstr connect                        add lobstr.io to your AI apps"
