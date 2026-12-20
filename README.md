@@ -71,8 +71,7 @@ without reading a value or sending anything. On lobstr.io's side a session is en
 by the API. Your password never leaves your browser: lobstr never sees it.
 
 Sites: Amazon (each country store is its own account: `amazon.fr`, `amazon.co.uk`...), Facebook, Leboncoin,
-Pinterest, X. LinkedIn and Sales Navigator connect through the
-[lobstr.io extension](https://docs.lobstr.io/accounts) for now.
+LinkedIn, Pinterest, Sales Navigator, X.
 
 ## Add lobstr.io to your AI apps
 
