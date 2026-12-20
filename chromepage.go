@@ -73,7 +73,7 @@ func (app *App) chromeScreen() (map[string]json.RawMessage, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer os.RemoveAll(profile)
+	defer removeProfile(profile)
 	if app.ErrTTY && !app.JSON {
 		fmt.Fprintln(app.Err, "Reading the screen as Chrome sees it: a small Chrome window opens and closes.")
 	}
@@ -125,9 +125,12 @@ func (app *App) linuxChrome() (string, error) {
 	return "", errors.New("google-chrome is not on the PATH")
 }
 
-// startChrome starts Chrome and gives what stops it: asked to quit, as its window's close does, then made to.
+// startChrome starts Chrome in a process group of its own and gives what stops it: asked to quit, as its window's
+// close does, then every process it started (its network service still writes in the profile after the browser
+// left: seen on Linux, 20/12/2026).
 func startChrome(path string, args ...string) (func(), error) {
 	cmd := exec.Command(path, args...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
@@ -138,8 +141,21 @@ func startChrome(path string, args ...string) (func(), error) {
 		select {
 		case <-done:
 		case <-time.After(5 * time.Second):
-			_ = cmd.Process.Kill()
-			<-done
 		}
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		<-done
 	}, nil
+}
+
+// removeProfile removes the profile Chrome had, once nothing writes in it any more.
+func removeProfile(dir string) {
+	for i := 0; i < 20; i++ {
+		if os.RemoveAll(dir) == nil {
+			time.Sleep(100 * time.Millisecond)
+			if _, err := os.Stat(dir); os.IsNotExist(err) {
+				return
+			}
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
 }
