@@ -65,18 +65,15 @@ func (app *App) openInChrome(b Browser, p Profile, url string) error {
 		_, err := app.Exec(ctx, "/usr/bin/open", append([]string{"-na", "Google Chrome", "--args"}, args...)...)
 		return err
 	case "linux":
-		for _, name := range []string{"google-chrome", "google-chrome-stable"} {
-			path, err := app.LookPath(name)
-			if err != nil {
-				continue
-			}
-			cmd := exec.Command(path, args...)
-			if err := cmd.Start(); err != nil {
-				return err
-			}
-			return cmd.Process.Release()
+		path, err := app.linuxChrome()
+		if err != nil {
+			return err
 		}
-		return errors.New("google-chrome is not on the PATH")
+		cmd := exec.Command(path, args...)
+		if err := cmd.Start(); err != nil {
+			return err
+		}
+		return cmd.Process.Release()
 	}
 	return errors.New("not on " + filepath.Base(app.OS))
 }

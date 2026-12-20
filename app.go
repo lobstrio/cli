@@ -52,6 +52,8 @@ type App struct {
 	LocalZone func() (string, error)
 	// OpenInChrome opens a page in one profile of the person's Chrome.
 	OpenInChrome func(b Browser, p Profile, url string) error
+	// StartChrome starts Chrome with these arguments and gives what stops it.
+	StartChrome func(path string, args ...string) (stop func(), err error)
 	// ReadSecret reads a line the terminal does not echo.
 	ReadSecret func() (string, error)
 }
@@ -81,6 +83,7 @@ func newApp() *App {
 	app.OpenURL = app.openURL
 	app.OpenInChrome = app.openInChrome
 	app.LocalZone = localZone
+	app.StartChrome = startChrome
 	app.RunApp = func(ctx context.Context, name string, args ...string) ([]byte, error) {
 		cmd := exec.CommandContext(ctx, name, args...)
 		if app.ErrTTY && !app.JSON {

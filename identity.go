@@ -172,40 +172,62 @@ func (app *App) linuxLanguages() string {
 // --- LinkedIn's device ----------------------------------------------------------------------------------------------
 
 // LinkedIn's apps say in each call's `x-li-track` the device their page runs on: its time zone, and its screen in
-// pixels with its density (the page's screen.width × devicePixelRatio). They are read here as the page reads them on
-// the same machine: the system's time zone, and the main screen as macOS describes it. On Sasha's Mac (18/12/2026):
-// Asia/Jerusalem, +2, 2940 × 1912 at 2, the very values his Chrome sent LinkedIn. The app and its version are
-// LinkedIn's own: lobstr.io reads them on LinkedIn's page when the account connects.
+// pixels with its density. LinkedIn's own script (static.licdn.com, 20/12/2026) writes them so: timezoneOffset
+// -new Date().getTimezoneOffset()/60, timezone Intl's, displayDensity devicePixelRatio, displayWidth and
+// displayHeight screen.width and screen.height times devicePixelRatio. They are read here as the page reads them on
+// the same machine. On a Mac, from the system: its time zone, and the main screen as macOS describes it (on Sasha's
+// Mac, 18/12/2026: Asia/Jerusalem, +2, 2940 x 1912 at 2, the very values his Chrome sent LinkedIn). On Linux, from
+// Chrome itself (chromeScreen): there, the screen's scale is the desktop's (X11, Wayland, GNOME, KDE each say it
+// their way) and only Chrome says it as the page sees it. The app and its version are LinkedIn's own: lobstr.io reads
+// them on LinkedIn's page when the account connects.
 func (app *App) linkedinDevice() (string, error) {
-	if app.OS != "darwin" {
-		return "", fail("unsupported_system", "LinkedIn accounts connect from a Mac for now: lobstr reads the screen LinkedIn's page sees from macOS.",
+	var values map[string]json.RawMessage
+	var err error
+	switch app.OS {
+	case "darwin":
+		values, err = app.macDevice()
+	case "linux":
+		values, err = app.chromeScreen()
+	default:
+		return "", fail("unsupported_system", "LinkedIn accounts connect from macOS and Linux.",
 			"Connect it with the lobstr.io extension: https://docs.lobstr.io/accounts")
 	}
+	if err != nil {
+		return "", err
+	}
+	values["osName"], values["deviceFormFactor"] = json.RawMessage(`"web"`), json.RawMessage(`"DESKTOP"`)
+	order := []string{"osName", "timezoneOffset", "timezone", "deviceFormFactor", "displayDensity", "displayWidth", "displayHeight"}
+	parts := make([]string, 0, len(order))
+	for _, k := range order {
+		parts = append(parts, strconv.Quote(k)+":"+string(values[k]))
+	}
+	return "{" + strings.Join(parts, ",") + "}", nil
+}
+
+// macDevice reads the device on a Mac: the system's time zone, and the main screen as system_profiler describes it.
+func (app *App) macDevice() (map[string]json.RawMessage, error) {
 	zone, err := app.LocalZone()
 	loc, lerr := time.LoadLocation(zone)
 	if err != nil || zone == "" || lerr != nil {
-		return "", fail("timezone_unknown", "Could not read this Mac's time zone.", "")
+		return nil, fail("timezone_unknown", "Could not read this Mac's time zone.", "")
 	}
 	_, offset := app.Now().In(loc).Zone()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	out, err := app.Exec(ctx, "/usr/sbin/system_profiler", "SPDisplaysDataType", "-json")
 	if err != nil {
-		return "", fail("screen_unknown", "Could not read this Mac's screen.", "")
+		return nil, fail("screen_unknown", "Could not read this Mac's screen.", "")
 	}
 	width, height, density, ok := mainScreen(out)
 	if !ok {
-		return "", fail("screen_unknown", "Could not read this Mac's screen.", "")
+		return nil, fail("screen_unknown", "Could not read this Mac's screen.", "")
 	}
-	device := map[string]any{"osName": "web", "timezoneOffset": float64(offset) / 3600, "timezone": zone,
-		"deviceFormFactor": "DESKTOP", "displayDensity": density, "displayWidth": width, "displayHeight": height}
-	order := []string{"osName", "timezoneOffset", "timezone", "deviceFormFactor", "displayDensity", "displayWidth", "displayHeight"}
-	parts := make([]string, 0, len(order))
-	for _, k := range order {
-		value, _ := json.Marshal(device[k])
-		parts = append(parts, strconv.Quote(k)+":"+string(value))
+	values := map[string]json.RawMessage{}
+	for k, v := range map[string]any{"timezoneOffset": float64(offset) / 3600, "timezone": zone,
+		"displayDensity": density, "displayWidth": width, "displayHeight": height} {
+		values[k], _ = json.Marshal(v)
 	}
-	return "{" + strings.Join(parts, ",") + "}", nil
+	return values, nil
 }
 
 // mainScreen reads the main screen in system_profiler's description: its pixels (2940 x 1912) and what it shows at

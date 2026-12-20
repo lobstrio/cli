@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -453,10 +454,86 @@ func TestLinkedInGoesWithItsDevice(t *testing.T) {
 	if body := m.posts[0]; body["site"] != "sales_navigator" {
 		t.Errorf("site: %v", body["site"])
 	}
-	// Not on a Mac: said, and nothing sent.
+	// On Linux without a screen (a server, an SSH session): said, and nothing sent.
 	m.app.OS, m.posts = "linux", nil
-	if code := m.run("accounts", "connect", "linkedin"); code != 1 || !strings.Contains(m.err.String(), "from a Mac") || len(m.posts) != 0 {
+	if code := m.run("accounts", "connect", "linkedin"); code != 1 || !strings.Contains(m.err.String(), "no screen here") || len(m.posts) != 0 {
 		t.Errorf("exit %d, posts %d: %s", code, len(m.posts), m.err)
+	}
+}
+
+// fakeChrome stands for Chrome on Linux: it opens the --app page, checks it reads the screen as LinkedIn's script
+// does, and sends back what the page would say on a 1920 x 1080 screen at 125 %, in Paris.
+func fakeChrome(t *testing.T, said string, opened *[]string) func(string, ...string) (func(), error) {
+	return func(path string, args ...string) (func(), error) {
+		*opened = append(*opened, path)
+		var page string
+		for _, a := range args {
+			if rest, ok := strings.CutPrefix(a, "--app="); ok {
+				page = rest
+			}
+		}
+		if !strings.HasPrefix(page, "http://127.0.0.1:") || !slices.Contains(args, "--no-first-run") ||
+			!strings.HasPrefix(args[0], "--user-data-dir=") || strings.Contains(args[0], ".config/google-chrome") {
+			t.Errorf("Chrome opened with %v", args)
+		}
+		go func() {
+			r, err := http.Get(page)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			html, _ := io.ReadAll(r.Body)
+			r.Body.Close()
+			for _, line := range []string{"-new Date().getTimezoneOffset() / 60", "new Intl.DateTimeFormat().resolvedOptions().timeZone",
+				"d.displayWidth = window.screen.width * window.devicePixelRatio", "d.displayHeight = window.screen.height * window.devicePixelRatio"} {
+				if !strings.Contains(string(html), line) {
+					t.Errorf("the page lacks LinkedIn's line %q", line)
+				}
+			}
+			if r, err := http.Get(page + "x"); err == nil && r.StatusCode != 404 {
+				t.Errorf("another path answered %d", r.StatusCode)
+			}
+			if _, err := http.Post(page, "text/plain", strings.NewReader(said)); err != nil {
+				t.Error(err)
+			}
+		}()
+		return func() {}, nil
+	}
+}
+
+func TestLinuxAsksChromeForTheScreen(t *testing.T) {
+	m := newMachine(t)
+	m.app.OS = "linux"
+	m.env["DISPLAY"] = ":0"
+	m.app.LookPath = func(name string) (string, error) {
+		if name == "google-chrome" {
+			return "/usr/bin/google-chrome", nil
+		}
+		return "", fmt.Errorf("no %s here", name)
+	}
+	var opened []string
+	said := `{"timezoneOffset":1,"timezone":"Europe/Paris","displayDensity":1.25,"displayWidth":1920,"displayHeight":1080}`
+	m.app.StartChrome = fakeChrome(t, said, &opened)
+	track, err := m.app.linkedinDevice()
+	want := `{"osName":"web","timezoneOffset":1,"timezone":"Europe/Paris","deviceFormFactor":"DESKTOP","displayDensity":1.25,"displayWidth":1920,"displayHeight":1080}`
+	if err != nil || track != want || len(opened) != 1 || opened[0] != "/usr/bin/google-chrome" {
+		t.Errorf("err %v, opened %v\n got %s\nwant %s", err, opened, track, want)
+	}
+	// Each value as the page wrote it: a screen whose product is not whole stays as JavaScript wrote it.
+	odd := `{"timezoneOffset":5.5,"timezone":"Asia/Kolkata","displayDensity":1.100000023841858,"displayWidth":1689.6000366210938,"displayHeight":950.4000205993652}`
+	m.app.StartChrome = fakeChrome(t, odd, &opened)
+	if track, err := m.app.linkedinDevice(); err != nil || !strings.Contains(track, `"timezoneOffset":5.5,"timezone":"Asia/Kolkata","deviceFormFactor":"DESKTOP","displayDensity":1.100000023841858,"displayWidth":1689.6000366210938`) {
+		t.Errorf("err %v, got %s", err, track)
+	}
+	// A page that says less is not taken.
+	m.app.StartChrome = fakeChrome(t, `{"timezoneOffset":1,"timezone":"Europe/Paris","displayDensity":0}`, &opened)
+	if _, err := m.app.linkedinDevice(); err == nil {
+		t.Errorf("a screen of nothing was taken")
+	}
+	// Neither macOS nor Linux.
+	m.app.OS = "windows"
+	if _, err := m.app.linkedinDevice(); err == nil || !strings.Contains(err.Error(), "macOS and Linux") {
+		t.Errorf("err %v", err)
 	}
 }
 
