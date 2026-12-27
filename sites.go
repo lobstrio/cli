@@ -69,6 +69,11 @@ func sites() []Site {
 		{ID: "amazon", Title: "Amazon", Targets: amazonTargets()},
 		{ID: "facebook", Title: "Facebook", Aliases: []string{"fb", "facebook_marketplace", "marketplace"},
 			Targets: []Target{{Label: "facebook.com", Hosts: []string{"www.facebook.com"}, Login: []string{"c_user", "xs"}, SignIn: "https://www.facebook.com/login/"}}},
+		{ID: "instagram", Title: "Instagram", Aliases: []string{"ig", "insta"},
+			// A visitor has `csrftoken` and `ig_did` too: `sessionid` is the login. `ig_did`, the browser's id, goes
+			// with it: the page sends it with each call (captures of 25/12/2026, signed in).
+			Targets: []Target{{Label: "instagram.com", Hosts: []string{"www.instagram.com"}, Login: []string{"sessionid", "csrftoken", "ig_did"},
+				SignIn: "https://www.instagram.com/accounts/login/"}}},
 		{ID: "leboncoin", Title: "Leboncoin", Aliases: []string{"lbc"},
 			Targets: []Target{{Label: "leboncoin.fr", Hosts: []string{"www.leboncoin.fr", "auth.leboncoin.fr"}, Login: []string{"__Secure-Login"}, SignIn: "https://www.leboncoin.fr/"}}},
 		{ID: "linkedin", Title: "LinkedIn", Track: true,
