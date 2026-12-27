@@ -70,8 +70,8 @@ Nothing of the session is printed or written to disk by lobstr. `--dry-run` show
 without reading a value or sending anything. On lobstr.io's side a session is encrypted at rest and never answered
 by the API. Your password never leaves your browser: lobstr never sees it.
 
-Sites: Amazon (each country store is its own account: `amazon.fr`, `amazon.co.uk`...), Facebook, Leboncoin,
-LinkedIn, Pinterest, Sales Navigator, X.
+Sites: Amazon (each country store is its own account: `amazon.fr`, `amazon.co.uk`...), Facebook, Instagram,
+Leboncoin, LinkedIn, Pinterest, Sales Navigator, X.
 
 ## Add lobstr.io to your AI apps
 

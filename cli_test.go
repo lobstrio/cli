@@ -605,6 +605,7 @@ func TestResolveSite(t *testing.T) {
 		"amazon": {"amazon", ""}, "Amazon.fr": {"amazon", "amazon.fr"}, "https://www.amazon.co.uk/dp/B0": {"amazon", "amazon.co.uk"},
 		"x": {"x", ""}, "twitter": {"x", ""}, "twitter.com": {"x", ""}, "fb": {"facebook", ""}, "leboncoin.fr": {"leboncoin", ""},
 		"https://www.linkedin.com/sales/home": {"sales_navigator", ""}, "linkedin.com": {"linkedin", ""}, "salesnav": {"sales_navigator", ""},
+		"instagram": {"instagram", ""}, "ig": {"instagram", ""}, "https://www.instagram.com/nasa/": {"instagram", ""},
 	} {
 		site, target, ok := resolveSite(typed)
 		if !ok || site.ID != want[0] || target != want[1] {
